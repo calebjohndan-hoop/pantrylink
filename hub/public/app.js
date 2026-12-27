@@ -73,23 +73,24 @@ function cards(state) {
 function plan() {
   const opens = (s) => { const w = run.offers.find((x) => x.pantry === s && x.window)?.window; return w ? `${w.dayOffset}${w.start}` : "9"; };
   const slugs = [...new Set(run.plan.map((a) => a.pantry))].sort((a, b) => opens(a).localeCompare(opens(b))), total = run.plan.reduce((n, a) => n + a.quantity, 0), all = run.items.reduce((n, i) => n + i.quantity, 0);
+  const lapsed = run.phase === "lapsed", failed = run.holds.filter((h) => h.state === "failed"), sure = run.holds.filter((h) => h.state === "confirmed").reduce((n, h) => n + h.quantity, 0);
   const done = run.phase === "confirmed", off = run.phase === "cancelled";
-  $("h4").textContent = done ? "Plan confirmed" : off ? "Plan cancelled" : "Your drop-off plan";
-  $("planlead").textContent = off ? "The space was given back to the pantries." : total ? `${total} of ${all} items have a home, in ${slugs.length} stop${slugs.length > 1 ? "s" : ""}. ${done ? "The pantry agents have it on record." : "The space is held for 15 minutes."}` : "Nobody can take this today. The reasons are on each pantry above.";
-  $("why").textContent = run.why; $("why").hidden = !run.why || off;
-  $("rounds").replaceChildren(...(off ? [] : slugs.map((s) => {
+  $("h4").textContent = lapsed ? "Time ran out" : done ? (failed.length ? "Only part of the plan is confirmed" : "Plan confirmed") : off ? "Plan cancelled" : "Your drop-off plan";
+  $("planlead").textContent = lapsed ? "The pantries only hold space for 15 minutes, so nothing is confirmed. Ask again to get a fresh plan." : off ? "The space was given back to the pantries." : done && failed.length ? `${sure} of ${all} items are confirmed. Call the pantry marked below about the rest.` : total ? `${total} of ${all} items have a home, in ${slugs.length} stop${slugs.length > 1 ? "s" : ""}. ${done ? "The pantry agents have it on record." : "The space is held for 15 minutes."}` : "Nobody can take this today. The reasons are on each pantry above.";
+  $("why").textContent = run.why; $("why").hidden = !run.why || off || lapsed;
+  $("rounds").replaceChildren(...(off || lapsed ? [] : slugs.map((s) => {
     const o = run.offers.find((x) => x.pantry === s && x.window), w = o?.window, mine = run.plan.filter((a) => a.pantry === s), bad = run.holds.some((h) => h.pantry === s && h.state === "failed");
     const li = el("li", {}, el("div", {}, el("h3", { textContent: pantry(s).short }), el("p", { className: "when", textContent: w ? `${w.day}, ${clock(w.start)} to ${clock(w.end)}` : "" }), bad ? el("p", { className: "failed", textContent: "Did not confirm. Call them." }) : null),
       el("ul", {}, ...mine.map((a) => el("li", {}, el("span", { className: "qty", textContent: a.quantity }), run.items.find((i) => i.id === a.itemId).description))));
     li.style.setProperty("--c", pantry(s).color); return li;
   })));
-  $("left").hidden = off || !run.left.length;
+  $("left").hidden = off || lapsed || !run.left.length;
   $("left").replaceChildren(el("b", { textContent: "Still needs a home: " }), run.left.map((l) => `${l.quantity} ${run.items.find((i) => i.id === l.itemId).description}`).join(", "));
-  $("decide").hidden = run.phase !== "held" || !total; $("after").hidden = run.phase === "held" && total > 0; $("plan").hidden = false;
+  $("decide").hidden = run.phase !== "held" || !total; $("after").hidden = run.phase === "held" && total > 0; $("retry").hidden = !lapsed; $("plan").hidden = false;
 }
 $("say").addEventListener("submit", (e) => { e.preventDefault(); busy($("send"), "Reading…", async () => {
   $("list").hidden = $("plan").hidden = true; $("log").replaceChildren(); shown = 0; run = null; cards();
-  const demo = { notices: {}, faults: {} };
+  const demo = { notices: {}, faults: {}, shared: $("shared").checked };
   for (const f of $("faultlist").children) { const s = f.dataset.slug; if (f.querySelector("select").value) demo.faults[s] = f.querySelector("select").value; demo.notices[s] = f.querySelector("input").value; }
   const r = await api("/api/runs", { text: $("text").value, demo }); run = r.run; key = r.key; log(); items(); $("list").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }); });
@@ -104,6 +105,7 @@ const finish = (b, verb, text) => busy(b, text, async () => { run = (await api(`
 $("yes").addEventListener("click", () => finish($("yes"), "confirm", "Confirming…"));
 $("no").addEventListener("click", () => finish($("no"), "cancel", "Cancelling…"));
 $("save").addEventListener("click", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(run, null, 2)], { type: "application/json" })), download: `pantrylink-${run.id}.json` }); a.click(); URL.revokeObjectURL(a.href); });
+$("retry").addEventListener("click", () => { $("plan").hidden = true; $("list").hidden = false; $("askall").click(); });
 $("print").addEventListener("click", () => window.print());
 $("again").addEventListener("click", () => location.reload());
 $("samples").append(...SAMPLES.map(([t, m]) => el("button", { type: "button", textContent: t, onclick: () => { $("text").value = m; $("text").focus(); } })));

@@ -18,6 +18,7 @@ summary { cursor: pointer; width: fit-content; text-decoration: underline; text-
 details p { margin: 8px 0; color: var(--soft); }
 .fault { display: grid; grid-template-columns: 100px 190px minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px; }
 .fault b { font-family: Bricolage; }
+.shared { display: flex; gap: 8px; align-items: baseline; margin-top: 14px; }
 #error { margin-top: 14px; padding: 10px 14px; background: var(--stop); color: #fff; border-radius: 8px; }
 #list > p { margin: 6px 0 12px; }
 .scroll { overflow-x: auto; background: var(--sheet); border-radius: 10px; padding: 4px 14px; }

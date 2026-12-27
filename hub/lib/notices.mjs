@@ -25,6 +25,7 @@ export function applyNotice(offer, n) {
   if (n.closed) return no("Not taking donations right now.");
   if (n.stop.includes(offer.category)) return no("Not taking this kind of food right now.");
   if (n.noChilled && offer.cold) return no("Its fridge is out, so nothing chilled.");
-  if (n.maxPerDrop !== null && n.maxPerDrop < offer.maxQuantity) return n.maxPerDrop === 0 ? no("Not taking drops right now.") : { ...offer, maxQuantity: n.maxPerDrop, capLeft: Math.min(offer.capLeft, n.maxPerDrop), reason: `Can take ${n.maxPerDrop} (from its notice).` };
-  return offer;
+  if (n.maxPerDrop !== null && n.maxPerDrop < offer.maxQuantity) return n.maxPerDrop === 0 ? no("Not taking drops right now.") : { ...offer, dropCap: n.maxPerDrop, maxQuantity: n.maxPerDrop, capLeft: Math.min(offer.capLeft, n.maxPerDrop), reason: `Can take ${n.maxPerDrop} items in total (from its notice).` };
+  // dropCap is for the whole visit, so every offer from this pantry carries it, even a small one.
+  return n.maxPerDrop !== null ? { ...offer, dropCap: n.maxPerDrop } : offer;
 }

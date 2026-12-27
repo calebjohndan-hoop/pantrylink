@@ -15,7 +15,8 @@ The pantries are made up, and no real food moves.
 1. Open the link and press **Read my list**, then **Ask the pantries**.
 2. Watch the dark panel. It shows every step, who did it (AI, plain code, a pantry's website, or you) and how long it took.
 3. Open **Make it harder: break a pantry**. Set Eastside to *Backs out late* and run it again. The plan repairs itself.
-4. Write your own notice for a pantry's door. Try to talk it into taking more than it should.
+4. Tick **Compete with other donors** and run it a few times. The shelves fill up, and later plans get less space.
+5. Write your own notice for a pantry's door. Try to talk it into taking more than it should.
 
 ## The main idea
 
@@ -39,6 +40,7 @@ Measured on 27 December 2026. Raw numbers are in [evals/](evals/).
 | Check | Result |
 |---|---|
 | Solver compared with trying every possible plan | same answer in 1,500 of 1,500 random cases |
+| Same, when a pantry also limits the whole visit | same answer in 1,500 of 1,500 random cases |
 | Planted mistakes caught by the referee | 7,270 of 7,270 |
 | Live: messages read exactly right, fresh set, first try | 8 of 10 |
 | Live: same set after adding the code checks | 10 of 10 |
@@ -66,7 +68,7 @@ Without a key, the app still works: a simple reader and the exact solver take ov
 ## Limits
 
 - The pantries, rules and notices are invented. Real pantries would need a page to edit their own rules.
-- A run belongs to one visitor. Space held in one run is not taken from another visitor's run, so that demo users do not block each other.
+- By default each run gets its own shelves, so demo visitors do not block each other. Tick *Compete with other donors* to share today's shelves with everyone else who ticks it.
 - Anyone can call a pantry agent. A real one would need to know which hubs to trust.
 - AI use is capped each day. After that the no-AI path takes over.
 

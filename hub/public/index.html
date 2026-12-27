@@ -29,6 +29,7 @@
         <summary>Make it harder: break a pantry</summary>
         <p>These are sent to the real pantry services, so you can watch the plan recover.</p>
         <div id="faultlist"></div>
+        <label class="shared"><input type="checkbox" id="shared"> Compete with other donors. Everyone who ticks this today shares the same shelves.</label>
       </details>
       <p id="error" role="alert" hidden></p>
     </section>
@@ -58,7 +59,7 @@
       <ol id="rounds"></ol>
       <div id="left" hidden></div>
       <div class="row" id="decide"><button class="go" id="yes">Yes, confirm it</button><button id="no">Cancel</button></div>
-      <div class="row" id="after" hidden><button id="print">Print</button><button id="save">Save the full log</button><button id="again">Start again</button></div>
+      <div class="row" id="after" hidden><button class="go" id="retry" hidden>Ask again</button><button id="print">Print</button><button id="save">Save the full log</button><button id="again">Start again</button></div>
     </section>
   </div>
   <aside aria-labelledby="h5">

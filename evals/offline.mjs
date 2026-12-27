@@ -24,6 +24,13 @@ for (let n = 0; n < N; n += 1) {
     if (!plan.length) continue; const p = structuredClone(plan); spoil(p); planted += 1; if (verify(p, s.items, s.offers, s.limits).length) caught += 1;
   }
 }
-const out = { scenes: N, solverPlansValid: valid, solverMatchesBruteForce: same, plantedMistakes: planted, caughtByReferee: caught };
+// The same comparison when a pantry also limits the whole visit, across all kinds of food.
+let capped = 0;
+for (let n = 0; n < N; n += 1) {
+  const s = scene(); for (const p of P) if (rnd(2)) { const dropCap = 1 + rnd(5); for (const o of s.offers) if (o.pantry === p) o.dropCap = dropCap; }
+  const plan = solve(s.items, s.offers, s.limits);
+  if (!verify(plan, s.items, s.offers, s.limits).length && units(plan) === brute(s)) capped += 1;
+}
+const out = { scenes: N, solverPlansValid: valid, solverMatchesBruteForce: same, plantedMistakes: planted, caughtByReferee: caught, visitLimitScenes: N, visitLimitSolverMatches: capped };
 writeFileSync("evals/offline-results.json", JSON.stringify(out, null, 2)); console.log(out);
-if (valid !== N || same !== N || caught !== planted) process.exit(1);
+if (valid !== N || same !== N || caught !== planted || capped !== N) process.exit(1);

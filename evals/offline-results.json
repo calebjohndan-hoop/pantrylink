@@ -3,5 +3,7 @@
   "solverPlansValid": 1500,
   "solverMatchesBruteForce": 1500,
   "plantedMistakes": 7270,
-  "caughtByReferee": 7270
+  "caughtByReferee": 7270,
+  "visitLimitScenes": 1500,
+  "visitLimitSolverMatches": 1500
 }

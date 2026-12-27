@@ -3,41 +3,44 @@ const mins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m
 const RANK = { high: 3, medium: 2, low: 1 };
 
 /** Remove offers the donor cannot reach in time. */
-export function withinLimits(offer, limits) {
+export function withinLimits(offer, limits, minutesNow = 0) {
   if (!offer.accepted) return offer;
-  const from = Math.max(mins(offer.window.start), limits.notBefore ? mins(limits.notBefore) : 0);
+  const from = Math.max(mins(offer.window.start), limits.notBefore ? mins(limits.notBefore) : 0, offer.window.dayOffset === 0 ? minutesNow : 0);
   const to = Math.min(mins(offer.window.end), limits.notAfter ? mins(limits.notAfter) : 1440);
   return to - from >= 15 ? offer : { ...offer, accepted: false, maxQuantity: 0, capLeft: 0, reason: "Opening hours do not fit the times you gave." };
 }
 export const units = (plan) => plan.reduce((n, a) => n + a.quantity, 0);
 const stopsOf = (plan, used = []) => new Set([...used, ...plan.map((a) => a.pantry)]);
 
-/** Most food rescued for one set of pantries. Max flow, one food category at a time. */
+/**
+ * Most food rescued for one set of pantries, as a max flow:
+ * item -> (pantry, kind of food) -> pantry -> done. Each arrow has a limit, so a pantry can cap one kind of food and the whole visit.
+ */
 function flow(items, offers, allowed) {
-  const plan = [];
-  for (const category of new Set(items.map((i) => i.category))) {
-    const its = items.filter((i) => i.category === category);
-    const edges = offers.filter((o) => o.accepted && allowed.has(o.pantry) && its.some((i) => i.id === o.itemId)).sort((a, b) => RANK[b.need] - RANK[a.need] || a.window.dayOffset - b.window.dayOffset);
-    const left = new Map(its.map((i) => [i.id, i.quantity])), cap = new Map();
-    for (const o of edges) cap.set(o.pantry, Math.max(cap.get(o.pantry) ?? 0, o.capLeft));
-    const put = new Map(), key = (o) => `${o.itemId}|${o.pantry}`;
-    const push = (itemId, want, seen) => { // place `want` units of an item, moving others if that helps
-      for (const o of edges.filter((e) => e.itemId === itemId && !seen.has(e.pantry))) {
-        const spare = Math.min(want, o.maxQuantity - (put.get(key(o)) ?? 0));
-        if (spare <= 0) continue;
-        if (cap.get(o.pantry) > 0) { const n = Math.min(spare, cap.get(o.pantry)); cap.set(o.pantry, cap.get(o.pantry) - n); put.set(key(o), (put.get(key(o)) ?? 0) + n); return n; }
-        const next = new Set([...seen, o.pantry]);
-        for (const other of edges.filter((e) => e.pantry === o.pantry && e.itemId !== itemId && (put.get(key(e)) ?? 0) > 0)) {
-          const moved = push(other.itemId, Math.min(spare, put.get(key(other))), next);
-          if (moved > 0) { put.set(key(other), put.get(key(other)) - moved); put.set(key(o), (put.get(key(o)) ?? 0) + moved); return moved; }
-        }
-      }
-      return 0;
-    };
-    for (const i of [...its].sort((a, b) => a.daysLeft - b.daysLeft)) for (let n = 1; left.get(i.id) > 0 && n > 0;) { n = push(i.id, left.get(i.id), new Set()); left.set(i.id, left.get(i.id) - n); }
-    for (const [k, quantity] of put) if (quantity > 0) { const [itemId, pantry] = k.split("|"); plan.push({ itemId, pantry, quantity }); }
+  const arcs = [], from = new Map(), END = "end";
+  const link = (a, b, room, offer) => { for (const [x, y, r] of [[a, b, room], [b, a, 0]]) { if (!from.has(x)) from.set(x, []); from.get(x).push(arcs.length); arcs.push({ to: y, room: r, offer: r ? offer : undefined, full: r }); } };
+  const usable = offers.filter((o) => o.accepted && allowed.has(o.pantry)).sort((a, b) => RANK[b.need] - RANK[a.need] || a.window.dayOffset - b.window.dayOffset);
+  const kind = new Map(), drop = new Map();
+  for (const o of usable) {
+    const item = items.find((i) => i.id === o.itemId); if (!item) continue;
+    const k = `${o.pantry}|${item.category}`;
+    kind.set(k, Math.max(kind.get(k) ?? 0, o.capLeft)); drop.set(o.pantry, Math.min(drop.get(o.pantry) ?? Infinity, o.dropCap ?? Infinity));
+    link(`item ${o.itemId}`, `kind ${k}`, o.maxQuantity, o);
   }
-  return plan;
+  for (const [k, room] of kind) link(`kind ${k}`, `pantry ${k.split("|")[0]}`, room);
+  for (const [p, room] of drop) link(`pantry ${p}`, END, room);
+  for (const item of [...items].sort((a, b) => a.daysLeft - b.daysLeft)) {
+    for (let left = item.quantity; left > 0;) { // shortest open path, food that spoils first goes first
+      const start = `item ${item.id}`, via = new Map([[start, null]]), queue = [start];
+      while (queue.length && !via.has(END)) for (const n of from.get(queue.shift()) ?? []) { const e = arcs[n]; if (e.room > 0 && !via.has(e.to)) { via.set(e.to, n); queue.push(e.to); } }
+      if (!via.has(END)) break;
+      const path = []; for (let at = END; via.get(at) !== null; at = arcs[via.get(at) ^ 1].to) path.push(via.get(at));
+      const n = Math.min(left, ...path.map((i) => arcs[i].room));
+      for (const i of path) { arcs[i].room -= n; arcs[i ^ 1].room += n; }
+      left -= n;
+    }
+  }
+  return arcs.filter((e) => e.offer && e.full > e.room).map((e) => ({ itemId: e.offer.itemId, pantry: e.offer.pantry, quantity: e.full - e.room }));
 }
 /** The best possible plan: most food first, then fewest stops, then greatest need. */
 export function solve(items, offers, limits, used = []) {
@@ -55,7 +58,7 @@ export function solve(items, offers, limits, used = []) {
 }
 /** Every rule a plan must pass. Returns the list of problems, empty when it is fine. */
 export function verify(plan, items, offers, limits, used = []) {
-  const bad = [], perItem = new Map(), perCap = new Map(), seen = new Set();
+  const bad = [], perItem = new Map(), perCap = new Map(), perDrop = new Map(), seen = new Set();
   if (!Array.isArray(plan)) return ["The plan is not a list."];
   for (const a of plan) {
     const item = items.find((i) => i.id === a?.itemId), offer = offers.find((o) => o.itemId === a?.itemId && o.pantry === a?.pantry);
@@ -67,11 +70,13 @@ export function verify(plan, items, offers, limits, used = []) {
     seen.add(`${a.itemId}|${a.pantry}`);
     if (a.quantity > offer.maxQuantity) bad.push(`${a.pantry} takes at most ${offer.maxQuantity} of ${item.id}, not ${a.quantity}.`);
     perItem.set(item.id, (perItem.get(item.id) ?? 0) + a.quantity);
+    perDrop.set(a.pantry, { n: (perDrop.get(a.pantry)?.n ?? 0) + a.quantity, cap: Math.min(perDrop.get(a.pantry)?.cap ?? Infinity, offer.dropCap ?? Infinity) });
     const k = `${a.pantry}|${item.category}`;
     perCap.set(k, { n: (perCap.get(k)?.n ?? 0) + a.quantity, cap: Math.max(perCap.get(k)?.cap ?? 0, offer.capLeft) });
   }
   for (const [id, n] of perItem) { const i = items.find((x) => x.id === id); if (n > i.quantity) bad.push(`${id} has only ${i.quantity}, but the plan uses ${n}.`); }
   for (const [k, { n, cap }] of perCap) if (n > cap) { const [p, c] = k.split("|"); bad.push(`${p} has room for ${cap} of ${c} in total, not ${n}.`); }
+  for (const [p, { n, cap }] of perDrop) if (n > cap) bad.push(`${p} takes ${cap} items in total per visit, not ${n}.`);
   if (limits.maxStops && stopsOf(plan, used).size > limits.maxStops) bad.push(`The donor can make no more than ${limits.maxStops} stop${limits.maxStops === 1 ? "" : "s"}.`);
   return bad;
 }
@@ -82,6 +87,7 @@ Reply with one JSON object only:
 Rules:
 - Use only the offers listed. quantity can never be above maxQuantity for that offer.
 - "roomForCategory" is shared: if two items of the same category go to one pantry, their total must stay within it.
+- "maxForWholeVisit", when it is there, is the most that pantry takes across all your items together.
 - Split an item between pantries when one cannot take it all.
 - Never use more stops than maxStops, when it is set.
 - Do not put numbers in "why".`;

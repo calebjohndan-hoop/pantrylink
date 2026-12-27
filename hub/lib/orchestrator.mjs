@@ -1,8 +1,8 @@
 // The coordinator. It runs one donation through fixed phases, saves the state after each, and logs every agent step.
-//   listed -> offered -> held -> confirmed | cancelled
-import { hash, HttpError, json, newId, readBody, verifyData } from "./shared/util.mjs";
+//   listed -> offered -> held -> confirmed | cancelled | lapsed (the hold ran out, so ask again)
+import { hash, HttpError, json, localNow, newId, readBody, verifyData } from "./shared/util.mjs";
 import { update } from "./shared/store.mjs";
-import { CATEGORIES } from "./shared/catalog.mjs";
+import { CATEGORIES, TIME_ZONE } from "./shared/catalog.mjs";
 import { checkIntake, cleanLimits, groundItems, INTAKE_PROMPT, simpleIntake } from "./intake.mjs";
 import { applyNotice, checkNotices, NOTICE_PROMPT, simpleNotice } from "./notices.mjs";
 import { PLANNER_PROMPT, solve, units, verify, withinLimits } from "./planner.mjs";
@@ -61,7 +61,9 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
       if (typeof body.demo?.notices?.[slug] === "string") demo.notices[slug] = body.demo.notices[slug].slice(0, 300);
       if (FAULTS.includes(body.demo?.faults?.[slug])) demo.faults[slug] = body.demo.faults[slug];
     }
-    const run = { id: newId("run"), key: newId("key"), ip: hash(`${ip}`), phase: "listed", text, demo, items: [], limits: cleanLimits(null), pantries: {}, offers: [], sealed: {}, plan: [], left: [], holds: [], why: "", log: [], createdAt: now().toISOString() };
+    // Normally each run gets its own shelf, so demo visitors cannot block each other. With `shared`, all donors today compete for the same one.
+    const id = newId("run"), room = body.demo?.shared === true ? `shared_${localNow(now(), TIME_ZONE).date.replaceAll("-", "")}` : id;
+    const run = { id, room, key: newId("key"), ip: hash(`${ip}`), phase: "listed", text, demo, items: [], limits: cleanLimits(null), pantries: {}, offers: [], sealed: {}, plan: [], left: [], holds: [], why: "", log: [], createdAt: now().toISOString() };
     let read;
     try {
       const r = await think(run, "intake", { system: INTAKE_PROMPT, user: `Message:\n"""${text.replaceAll('"""', "'''")}"""`, check: checkIntake });
@@ -75,7 +77,7 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
     run.items = groundItems(text, read.items);
     run.limits = cleanLimits(read.limits);
     const asks = run.items.filter((i) => i.ask.length).length;
-    say(run, "Checker", asks ? `${count(asks, "item")} left something out. Asking the donor instead of guessing.` : "Every amount matches the donor's own words.", { kind: "code", status: asks ? "ask" : "ok" });
+    say(run, "Checker", !run.items.length ? "No food found in that message, so nothing was guessed." : asks ? `${count(asks, "item")} left something out. Asking the donor instead of guessing.` : "Every amount matches the donor's own words.", { kind: "code", status: asks || !run.items.length ? "ask" : "ok" });
     await save(run);
     return { run: view(run), key: run.key };
   }
@@ -96,7 +98,7 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
     const slugs = Object.keys(peers), asked = run.items.map(({ id, category, quantity, daysLeft, cold }) => ({ id, category, quantity, daysLeft, cold }));
     // All pantries are asked at the same time. One that is down does not stop the others.
     const answers = await Promise.all(slugs.map(async (slug) => {
-      const [card, offers] = await Promise.all([call(slug, "/agent/card"), call(slug, "/agent/offers", { room: run.id, items: asked, fault: run.demo.faults[slug] })]);
+      const [card, offers] = await Promise.all([call(slug, "/agent/card"), call(slug, "/agent/offers", { room: run.room, items: asked, fault: run.demo.faults[slug] })]);
       return { slug, card, offers };
     }));
     run.offers = []; run.sealed = {}; run.pantries = {};
@@ -107,7 +109,7 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
       let good = 0, forged = 0;
       for (const { offer, signature } of offers.data.offers ?? []) {
         const item = run.items.find((i) => i.id === offer.itemId);
-        if (!item || offer.pantry !== slug || offer.room !== run.id || offer.asked !== item.quantity || !verifyData(card.data.publicKey, offer, signature)) { forged += 1; continue; }
+        if (!item || offer.pantry !== slug || offer.room !== run.room || offer.asked !== item.quantity || !verifyData(card.data.publicKey, offer, signature)) { forged += 1; continue; }
         run.sealed[`${offer.itemId}|${slug}`] = { offer, signature };
         run.offers.push({ ...offer, cold: item.cold });
         if (offer.accepted) good += 1;
@@ -129,7 +131,7 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
       }
       for (const s of noted) run.pantries[s].limits = limits[s];
     }
-    run.offers = run.offers.map((o) => withinLimits(applyNotice(o, run.pantries[o.pantry].limits), run.limits));
+    run.offers = run.offers.map((o) => withinLimits(applyNotice(o, run.pantries[o.pantry].limits), run.limits, localNow(now(), TIME_ZONE).minutes));
     run.phase = "offered";
     return save(run);
   }
@@ -146,7 +148,7 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
         if (bad.length) return bad.slice(0, 5).join(" ");
         return units(v.plan) < target ? `The plan rescues ${units(v.plan)} units, but ${target} is possible with these offers.` : null;
       };
-      const user = JSON.stringify({ items: items.map(({ id, description, category, quantity, daysLeft }) => ({ id, description, category, quantity, daysLeft })), offers: offers.filter((o) => o.accepted).map((o) => ({ itemId: o.itemId, pantry: o.pantry, maxQuantity: o.maxQuantity, roomForCategory: o.capLeft, need: o.need, opens: `${o.window.day} ${o.window.start} to ${o.window.end}` })), limits: { maxStops: limits.maxStops } });
+      const user = JSON.stringify({ items: items.map(({ id, description, category, quantity, daysLeft }) => ({ id, description, category, quantity, daysLeft })), offers: offers.filter((o) => o.accepted).map((o) => ({ itemId: o.itemId, pantry: o.pantry, maxQuantity: o.maxQuantity, roomForCategory: o.capLeft, need: o.need, ...(o.dropCap ? { maxForWholeVisit: o.dropCap } : {}), opens: `${o.window.day} ${o.window.start} to ${o.window.end}` })), limits: { maxStops: limits.maxStops } });
       try {
         const r = await think(run, "plan", { system: PLANNER_PROMPT, user, check: judgePlan });
         chosen = r.value.plan.map(({ itemId, pantry, quantity }) => ({ itemId, pantry, quantity }));
@@ -178,8 +180,8 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
       for (const [slug, why] of lost) { gone.add(slug); say(run, name(run, slug), why, { kind: "network", status: "down" }); }
       offers = offers.filter((o) => !lost.has(o.pantry)).map((o) => {
         const used = run.plan.filter((a) => a.pantry === o.pantry && items.find((i) => i.id === a.itemId).category === o.category).reduce((n, a) => n + a.quantity, 0);
-        const already = run.plan.some((a) => a.pantry === o.pantry && a.itemId === o.itemId), cap = already ? 0 : Math.max(0, o.capLeft - used);
-        return { ...o, capLeft: cap, maxQuantity: Math.min(o.maxQuantity, cap), accepted: o.accepted && cap > 0 };
+        const already = run.plan.some((a) => a.pantry === o.pantry && a.itemId === o.itemId), drop = o.dropCap === undefined ? {} : { dropCap: Math.max(0, o.dropCap - units(run.plan.filter((a) => a.pantry === o.pantry))) }, cap = already ? 0 : Math.max(0, Math.min(o.capLeft - used, drop.dropCap ?? Infinity));
+        return { ...o, ...drop, capLeft: cap, maxQuantity: Math.min(o.maxQuantity, cap), accepted: o.accepted && cap > 0 };
       });
       const rest = items.map((i) => ({ ...i, quantity: i.quantity - run.plan.filter((a) => a.itemId === i.id).reduce((n, a) => n + a.quantity, 0) })).filter((i) => i.quantity > 0);
       const usedStops = [...new Set(run.plan.map((a) => a.pantry))];
@@ -188,7 +190,7 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
       say(run, "Dispatcher", todo.length ? `Planned again without ${[...lost.keys()].map((s) => name(run, s)).join(" and ")}: ${units(todo)} units have a new home.` : `Nobody else can take the food meant for ${[...lost.keys()].map((s) => name(run, s)).join(" and ")}.`, { kind: "code", status: todo.length ? "ok" : "ask" });
     }
     // Show what each pantry said. Only a pantry that backed out has changed its answer.
-    run.offers = run.offers.map((o) => (gone.has(o.pantry) && o.accepted ? { ...o, accepted: false, maxQuantity: 0, reason: "Said yes, then backed out." } : o));
+    run.offers = run.offers.map((o) => (gone.has(o.pantry) && o.accepted && !run.plan.some((a) => a.pantry === o.pantry && a.itemId === o.itemId) ? { ...o, accepted: false, maxQuantity: 0, reason: "Said yes, then backed out." } : o));
     run.left = items.map((i) => ({ itemId: i.id, quantity: i.quantity - run.plan.filter((a) => a.itemId === i.id).reduce((n, a) => n + a.quantity, 0) })).filter((l) => l.quantity > 0);
     run.phase = "held";
     say(run, "Coordinator", run.plan.length ? "Waiting for the donor to say yes. Nothing is final until then." : "Nothing to confirm.", { kind: "person", status: "ask" });
@@ -198,12 +200,14 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
   async function finish(run, state) {
     const verb = state === "confirmed" ? "confirm" : "release";
     if (state === "confirmed" && !run.holds.length) throw new HttpError(409, "There is nothing to confirm.");
-    const results = await Promise.all(run.holds.map((h) => call(h.pantry, `/agent/${verb}`, { room: run.id, holdId: h.id })));
+    const results = await Promise.all(run.holds.map((h) => call(h.pantry, `/agent/${verb}`, { room: run.room, holdId: h.id })));
     run.holds.forEach((h, i) => { h.state = results[i].ok ? (state === "confirmed" ? "confirmed" : "released") : "failed"; if (!results[i].ok) h.reason = results[i].reason; });
     const failed = results.filter((r) => !r.ok).length;
-    run.phase = state;
+    // If no pantry accepted the yes (the 15 minutes ran out), the plan is not confirmed. The donor can ask again.
+    const lapsed = state === "confirmed" && failed === results.length;
+    run.phase = lapsed ? "lapsed" : state;
     say(run, "Donor", state === "confirmed" ? "Said yes to the plan." : "Cancelled the plan.", { kind: "person" });
-    say(run, "Dispatcher", failed ? `${count(failed, "pantry reply", "pantry replies")} failed. Those rows are marked, so call that pantry.` : state === "confirmed" ? "Every pantry confirmed." : "Every hold was released.", { kind: "network", status: failed ? "down" : "ok" });
+    say(run, "Dispatcher", lapsed ? "The held space ran out before the yes, so nothing is confirmed. Ask the pantries again." : failed ? `${count(failed, "pantry reply", "pantry replies")} failed. Those rows are marked, so call that pantry.` : state === "confirmed" ? "Every pantry confirmed." : "Every hold was released.", { kind: "network", status: failed ? "down" : "ok" });
     return save(run);
   }
 
@@ -217,7 +221,7 @@ export function createHub({ store, model, peers, fetchFn = fetch, now = () => ne
       if (req.method !== "POST") return json({ error: "Not found." }, 404);
       const body = await readBody(req);
       if (!id) return json(await start(body, ip), 201);
-      if (action === "ask") return json({ run: await ask(await load(id, key, ["listed", "offered"]), body) });
+      if (action === "ask") return json({ run: await ask(await load(id, key, ["listed", "offered", "lapsed"]), body) });
       if (action === "plan") return json({ run: await plan(await load(id, key, ["offered"])) });
       if (action === "confirm") return json({ run: await finish(await load(id, key, ["held"]), "confirmed") });
       if (action === "cancel") return json({ run: await finish(await load(id, key, ["held"]), "cancelled") });

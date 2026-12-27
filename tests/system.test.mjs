@@ -155,3 +155,39 @@ test("the simple reader does not mistake 'I can only' for canned food", () => {
   assert.deepEqual(r.items.map((i) => i.description), ["salad boxes", "bottles of juice"]); assert.deepEqual(r.limits, { maxStops: 1, notBefore: "14:00", notAfter: null });
   assert.equal(simpleIntake("3 dozen eggs, 9 days").items[0].quantity, 36);
 });
+test("a yes that comes after the hold ran out is not called confirmed, and the donor can ask again", async () => {
+  let t = NOW; const w = world({ ready: false, now: () => t }), { id, key } = await w.toOffers(TEXT, FOOD);
+  await w.post(`/api/runs/${id}/plan`, {}, key); t = new Date(+NOW + 16 * 60e3);
+  assert.equal((await w.post(`/api/runs/${id}/confirm`, {}, key)).body.run.phase, "lapsed");
+  assert.equal((await w.post(`/api/runs/${id}/ask`, { items: FOOD, limits: {} }, key)).status, 200);
+  await w.post(`/api/runs/${id}/plan`, {}, key);
+  assert.equal((await w.post(`/api/runs/${id}/confirm`, {}, key)).body.run.phase, "confirmed");
+});
+test("a notice that caps the whole drop counts all kinds of food together", async () => {
+  const cap = { closed: false, noChilled: false, stop: [], maxPerDrop: 10 }, food = [item("loaves", "bakery", 10, 1, false), item("milk", "dairy", 10, 5, true), item("eggs", "eggs", 4, 9, false)];
+  const w = world({ notices: { stmarys: "Please keep drops to 10 items." }, replies: { notices: { stmarys: cap }, plan: { plan: food.map((_, n) => ({ itemId: `f${n + 1}`, pantry: "stmarys", quantity: food[n].quantity })), why: "" } } });
+  const { id, key } = await w.toOffers(TEXT, food), run = (await w.post(`/api/runs/${id}/plan`, {}, key)).body.run;
+  assert.equal(units(run.plan.filter((a) => a.pantry === "stmarys")), 10);
+});
+test("a pantry is not offered for a time today that has already gone", async () => {
+  const w = world({ ready: false, now: () => new Date("2026-12-28T21:00:00Z") }); // Monday 3 PM US Central
+  const { asked } = await w.toOffers(TEXT, [FOOD[0]], { limits: { notAfter: "14:30" } });
+  assert.ok(asked.body.run.offers.every((o) => !o.accepted));
+});
+test("a number from a date is never taken as an amount", () => {
+  const read = (quote, quantity, daysLeft) => groundItems(quote, [{ quote, description: "x", category: "dry_goods", quantity, daysLeft, cold: false }])[0];
+  assert.equal(read("loads of rice, good for 12 months", 12, 360).quantity, null);
+  assert.equal(read("some rice, use by 5 May", 5, null).quantity, null);
+  assert.equal(read("40 day-old loaves", 40, null).quantity, 40);
+  assert.equal(read("seventy bags of rice, good for a fortnight", 70, 14).quantity, 70);
+  assert.equal(read("seventy bags of rice, good for a fortnight", 70, 14).daysLeft, 14);
+  assert.equal(read("1,000 cans", 1000, null).quantity, 1000);
+});
+test("donors who share a shelf cannot both be promised the same space", async () => {
+  const w = world({ ready: false }), bread = [item("loaves", "bakery", 80, 1, false)];
+  const runs = await Promise.all([1, 2].map(() => w.toOffers(TEXT, bread, { demo: { shared: true } })));
+  const plans = await Promise.all(runs.map((r) => w.post(`/api/runs/${r.id}/plan`, {}, r.key)));
+  const atStMarys = plans.flatMap((p) => p.body.run.plan).filter((a) => a.pantry === "stmarys");
+  assert.ok(units(atStMarys) <= 100, `${units(atStMarys)} loaves promised for a shelf of 100`);
+  const alone = await w.toOffers(TEXT, bread); assert.equal(alone.asked.body.run.offers.find((o) => o.pantry === "stmarys").maxQuantity, 80);
+});

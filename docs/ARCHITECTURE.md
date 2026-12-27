@@ -22,7 +22,7 @@ flowchart LR
 
 ## One run, step by step
 
-A run moves through fixed phases: `listed`, `offered`, `held`, then `confirmed` or `cancelled`. The state is saved after each one, and a phase cannot be skipped.
+A run moves through fixed phases: `listed`, `offered`, `held`, then `confirmed`, `cancelled` or `lapsed`. The state is saved after each one, and a phase cannot be skipped.
 
 1. **Read.** The intake agent returns JSON. Code checks its shape, then checks each amount and date against the donor's own words. "3 dozen" becomes 36. Anything the donor did not say is left blank and highlighted.
 2. **Ask.** The dispatcher calls all three pantries at once. Each has a 7 second limit and one retry. If one is down, the run carries on.
@@ -46,6 +46,8 @@ Netlify Blobs, one store per site. Every change to a shelf is compare-and-swap: 
 | Pantry backs out while holding | Plan again with what is left |
 | Offer was changed on the way | Signature fails and the offer is dropped |
 | Message or notice tries to give the AI orders | It is treated as data. Amounts still need to match, and limits still only go down |
+| The donor says yes after the 15 minutes | Nothing is called confirmed. The run is marked `lapsed` and the donor can ask again |
+| Two donors want the same space | In shared mode they use one shelf record, and compare-and-swap lets only one take each space |
 | Same button pressed twice | The phase check refuses the second one |
 
 ## Speed and cost
@@ -64,4 +66,4 @@ The protocol is small: `GET /.well-known/agent-card.json`, then `POST /agent/off
 
 - **More pantries:** they are asked in parallel. The solver tries every set of stops, which is fine for about 12 pantries. Past that, pick the nearest ones first.
 - **Trust:** pin each pantry's public key when it joins, and have hubs sign their requests too.
-- **Real use:** give each pantry a page to edit its rules, and share held space between donors. The storage and locking for that are already here.
+- **Real use:** give each pantry a page to edit its rules, and make shared shelves the default.
