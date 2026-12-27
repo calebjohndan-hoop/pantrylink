@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantry agent</title>
+<link rel="icon" href="favicon.svg"><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="pantry.css">
+<script type="module" src="app.js"></script>
+</head>
+<body><main><p class="demo">Demo pantry. It is made up, and no real food moves.</p><h1 id="name"></h1><p id="about"></p><p id="notice" hidden></p>
+<h2>Open for drop-offs</h2><ul id="windows"></ul>
+<h2>What it takes</h2><table><thead><tr><th>Food</th><th>Most per drop</th><th>Days left needed</th></tr></thead><tbody id="takes"></tbody></table>
+<h2>For other agents</h2><p>This site runs its own agent. It signs every offer with a key that never leaves this site. Read its <a href="/.well-known/agent-card.json">agent card</a>, or go to <a id="hub">PantryLink</a>.</p>
+</main></body></html>

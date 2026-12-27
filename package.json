@@ -1,0 +1,14 @@
+{
+  "name": "pantrylink",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --local && node dev.mjs",
+    "test": "node build.mjs --local && node --test \"tests/*.test.mjs\"",
+    "eval": "node build.mjs --local && node evals/offline.mjs"
+  }
+}

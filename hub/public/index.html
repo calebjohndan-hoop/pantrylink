@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PantryLink: find surplus food a home before it spoils</title>
+<meta name="description" content="Say what food is left over. Three pantry agents answer from their own websites, and you get a checked drop-off plan.">
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="hub.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <p class="mark">PantryLink</p>
+  <p class="demo">Demo. The pantries are made up and no real food moves. Times are in US Central time.</p>
+</header>
+<main>
+  <div class="work">
+    <section class="ask" aria-labelledby="h1">
+      <h1 id="h1">What food is left over?</h1>
+      <p class="lead">Write it the way you would text a friend. Each pantry's own agent says what it can take, and you get a plan to approve.</p>
+      <form id="say">
+        <label class="sr" for="text">Your message</label>
+        <textarea id="text" rows="4" maxlength="1200" required></textarea>
+        <div class="row"><button class="go" id="send">Read my list</button><span class="or">or try</span><span id="samples"></span></div>
+      </form>
+      <details id="faults">
+        <summary>Make it harder: break a pantry</summary>
+        <p>These are sent to the real pantry services, so you can watch the plan recover.</p>
+        <div id="faultlist"></div>
+      </details>
+      <p id="error" role="alert" hidden></p>
+    </section>
+
+    <section id="list" hidden aria-labelledby="h2">
+      <h2 id="h2">Check the list</h2>
+      <p id="listnote"></p>
+      <div class="scroll"><table><thead><tr><th>Food</th><th>Kind</th><th>How many</th><th>Days left</th><th>Keep cold?</th><th><span class="sr">Remove</span></th></tr></thead><tbody id="items"></tbody></table></div>
+      <div class="limits">
+        <label>Stops you can make <select id="maxStops"><option value="">Any</option><option value="1">1</option><option value="2">2</option></select></label>
+        <label>Not before <input type="time" id="notBefore"></label>
+        <label>Not after <input type="time" id="notAfter"></label>
+      </div>
+      <button class="go" id="askall">Ask the pantries</button>
+    </section>
+
+    <section id="stops" aria-labelledby="h3">
+      <h2 id="h3">The pantries</h2>
+      <div class="line" aria-hidden="true"></div>
+      <div class="cards" id="cards"></div>
+    </section>
+
+    <section id="plan" hidden aria-labelledby="h4" tabindex="-1">
+      <h2 id="h4">Your drop-off plan</h2>
+      <p id="planlead"></p>
+      <blockquote id="why" hidden></blockquote>
+      <ol id="rounds"></ol>
+      <div id="left" hidden></div>
+      <div class="row" id="decide"><button class="go" id="yes">Yes, confirm it</button><button id="no">Cancel</button></div>
+      <div class="row" id="after" hidden><button id="print">Print</button><button id="save">Save the full log</button><button id="again">Start again</button></div>
+    </section>
+  </div>
+  <aside aria-labelledby="h5">
+    <h2 id="h5">What each agent did</h2>
+    <p id="ai">Nothing yet. Every step will show up here, with who did it and how long it took.</p>
+    <ol id="log" aria-live="polite"></ol>
+  </aside>
+</main>
+<footer><p>An AI model reads messages and suggests plans. Plain code checks every number, and nothing is final until you say yes. <a href="https://github.com/calebjohndan-hoop/pantrylink">See the code</a></p></footer>
+</body>
+</html>

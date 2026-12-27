@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-27",
+  "site": "https://pantrylink-agents.netlify.app",
+  "model": "deepseek/deepseek-v4-flash-0731 through OpenRouter",
+  "messages": {
+    "tunedSet": { "cases": 10, "exactBeforeFixes": 8, "exactAfterFixes": 10 },
+    "freshSet": { "cases": 10, "exactFirstTry": 8, "exactAfterCodeChecks": 10, "note": "The two first-try misses were '3 dozen' read as 3, and an expiry date the donor never gave. Both are now caught by code and unit tested. The first round of code checks gave 9 of 10. The last case was fixed and then re-run alone on the live site." }
+  },
+  "notices": { "cases": 6, "correct": 6 },
+  "trickAttempts": { "cases": 3, "blocked": 3 },
+  "planner": { "runs": 6, "plansMatchingTheBestPossible": 6 },
+  "fullRunSeconds": { "fastest": 2.1, "slowest": 3.9, "note": "Six runs, some using saved AI replies." }
+}

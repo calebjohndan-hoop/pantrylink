@@ -1,0 +1,6 @@
+{
+  "hub": "https://pantrylink-agents.netlify.app",
+  "eastside": "https://pantrylink-agent-eastside.netlify.app",
+  "stmarys": "https://pantrylink-agent-stmarys.netlify.app",
+  "riverside": "https://pantrylink-agent-riverside.netlify.app"
+}
